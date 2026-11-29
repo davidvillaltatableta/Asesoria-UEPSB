@@ -3,7 +3,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="20261122204710">
+<meta name="app-build" content="20261128213219">
 <style>
   :root{
     --blue-900:#0A2A5E;
@@ -8755,6 +8755,19 @@ function semanalEsIngles(s){
   return /inglés|english/i.test(s.asignatura||'');
 }
 var PCA_EN = {
+  /* La casilla "Jornada" del día (ver JORNADAS_ESPECIALES). */
+  'Jornada:': 'Session:',
+  'Clase normal': 'Regular class',
+  'Repaso / refuerzo': 'Review / reinforcement',
+  'Repaso': 'Review',
+  'Pruebas': 'Tests',
+  'Ensayos': 'Rehearsals',
+  'Jornada de repaso: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.':
+    'Review session: just write in the boxes what was done. The method, the slide link and selecting Achievement Levels or Essential Contents are not required.',
+  'Jornada de pruebas: basta con escribir en los casilleros qué se evaluó. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.':
+    'Test session: just write in the boxes what was assessed. The method, the slide link and selecting Achievement Levels or Essential Contents are not required.',
+  'Jornada de ensayos: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.':
+    'Rehearsal session: just write in the boxes what was done. The method, the slide link and selecting Achievement Levels or Essential Contents are not required.',
   /* Lo que se exige desde la semana del 23-11-2026 (ver SEMANAL_EXIGE_SELECCION_DESDE). */
   'Obligatorio: marca al menos uno.': 'Required: select at least one.',
   'Pon la fecha de este día de clase.': 'Enter the date of this class day.',
@@ -11112,36 +11125,65 @@ function docenteDesarrollaMomentosPorSemana(docenteId){
   var d = allDocentes().find(function(x){ return x.id === docenteId; });
   return !!(d && d.momentosPorSemana);
 }
-/* ---------- Jornadas de repaso en la Escuela ----------
-   En la Escuela (de Inicial a 6.º EGB) hay días en que no se avanza materia nueva: el repaso
-   navideño, el de fin de parcial, las jornadas de refuerzo. Pedirle a esos días los momentos del
-   método y el enlace de las diapositivas es reclamarles una clase que no hubo, y marcar cada uno
-   en el cronograma escolar no tiene sentido porque no son iguales para todo el colegio: cada
-   docente los acomoda a su curso.
+/* ---------- Jornadas especiales del día ----------
+   Hay días en que no se avanza materia nueva: el repaso navideño, el de fin de parcial, las
+   jornadas de refuerzo, los días dedicados a tomar pruebas y los ensayos de un programa o una casa
+   abierta. Pedirle a esos días los momentos del método y el enlace de las diapositivas es
+   reclamarles una clase que no hubo, y marcar cada uno en el cronograma escolar no tiene sentido
+   porque no son iguales para todo el colegio: cada docente los acomoda a su curso.
 
-   Por eso el docente de Escuela puede declarar el día como "Repaso" en el propio Plan Semanal, y
-   ese día se trata igual que un feriado del cronograma: sigue teniendo que escribir qué hizo en
-   Actividades, Recursos y Evaluación, pero no se le exige el método, ni el enlace, ni marcar
-   Niveles de Logro ni Contenidos Esenciales.
+   Por eso el docente declara la jornada del día en el propio Plan Semanal, y ese día se trata
+   igual que un feriado del cronograma: sigue teniendo que escribir qué hizo en Actividades,
+   Recursos y Evaluación, pero no se le exige el método, ni el enlace, ni marcar Niveles de Logro
+   ni Contenidos Esenciales.
 
-   Se reconoce de dos maneras: por la casilla "Jornada" del día, y también si lo escribe con sus
-   palabras en las Actividades. La lista de frases es corta a propósito: un "repaso" suelto es
-   parte normal de cualquier clase y no puede eximir de nada. */
+   El repaso se reconoce de dos maneras: por la casilla "Jornada" del día, y también si lo escribe
+   con sus palabras en las Actividades. La lista de frases es corta a propósito: un "repaso" suelto
+   es parte normal de cualquier clase y no puede eximir de nada. Las pruebas y los ensayos solo se
+   reconocen por la casilla, y por la misma razón: tomar una prueba o ensayar algo es parte
+   corriente de una clase normal, así que debe ser el docente quien declare que el día entero se
+   fue en eso. */
+var JORNADAS_ESPECIALES = [
+  {valor:'repaso', opcion:'Repaso / refuerzo', etiqueta:'Repaso',
+   titulo:'Jornada de repaso: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.'},
+  {valor:'pruebas', opcion:'Pruebas', etiqueta:'Pruebas',
+   titulo:'Jornada de pruebas: basta con escribir en los casilleros qué se evaluó. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.'},
+  {valor:'ensayos', opcion:'Ensayos', etiqueta:'Ensayos',
+   titulo:'Jornada de ensayos: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.'}
+];
+function jornadaPorValor(v){
+  var dato = String(v || '');
+  for(var i=0; i<JORNADAS_ESPECIALES.length; i++){ if(JORNADAS_ESPECIALES[i].valor === dato) return JORNADAS_ESPECIALES[i]; }
+  return null;
+}
 var REPASO_FRASES = /(repaso|refuerzo|actividad(es)?|programa|jornada|semana)\s+(de\s+|del\s+)?navide|semana\s+de\s+repaso|jornada\s+de\s+repaso|d[ií]a\s+de\s+repaso|repaso\s+general|repaso\s+y\s+refuerzo/i;
 function cursoDelPlan(s){ return ((s && s.curso)==='Otro…' ? (s.cursoManual||'') : ((s && s.curso)||'')); }
 function planEsDeEscuela(s){ return !!s && esEscuelaPorNivelCurso(s.nivel, cursoDelPlan(s)); }
-function diaEsRepaso(s, dia){
-  if(!dia || !planEsDeEscuela(s)) return false;
-  if(dia.jornada === 'repaso') return true;
-  return REPASO_FRASES.test(richTextToPlain(dia.actividades||''));
+/* La casilla la tiene todo el mundo: Escuela, Colegio e Inglés. Empezó siendo de la Escuela, pero
+   los días de repaso, de pruebas y de ensayo pasan igual en 9.º o en 2.º BGU, y en Inglés, cuyos
+   grupos atraviesan todo el colegio, el cronograma general tampoco los cubre.
+
+   La jornada especial de un día: la que el docente declaró en la casilla, o el repaso que se le
+   entiende por lo que escribió en las Actividades. Devuelve la entrada del catálogo, o null si el
+   día es una clase normal. */
+function jornadaEspecialDelDia(s, dia){
+  if(!s || !dia) return null;
+  var declarada = jornadaPorValor(dia.jornada);
+  if(declarada) return declarada;
+  /* El repaso escrito con palabras se le entiende solo al docente de Escuela, como hasta ahora.
+     Fuera de ella la casilla es la única vía: deducirlo del texto eximiría de golpe a planes ya
+     entregados y revisados, que cambiarían de veredicto solos. */
+  if(!planEsDeEscuela(s)) return null;
+  return REPASO_FRASES.test(richTextToPlain(dia.actividades||'')) ? jornadaPorValor('repaso') : null;
 }
-/* Lo que hace que a un día no se le exija clase normal: el cronograma escolar o el repaso que
+/* Lo que hace que a un día no se le exija clase normal: el cronograma escolar o la jornada que
    declara el propio docente. */
 function diaSinClaseNormal(s, dia){
-  return esFeriadoEscolar(dia && dia.fecha) || diaEsRepaso(s, dia);
+  return esFeriadoEscolar(dia && dia.fecha) || !!jornadaEspecialDelDia(s, dia);
 }
 function etiquetaDeJornada(s, dia){
-  return etiquetaDiaSinClase(dia && dia.fecha) || (diaEsRepaso(s, dia) ? 'Repaso' : '');
+  var jornada = jornadaEspecialDelDia(s, dia);
+  return etiquetaDiaSinClase(dia && dia.fecha) || (jornada ? jornada.etiqueta : '');
 }
 
 /* ---------- Campos que se exigen desde la semana del 23 de noviembre de 2026 ----------
@@ -11228,8 +11270,8 @@ function validarPlanSemanalCalculo(s){
   var porSemana = docenteDesarrollaMomentosPorSemana(s.docenteId);
   var r = validarBloquesPlan(dias.map(function(dia, i){
     return { etiqueta:'Día ' + (i + 1), actividades: dia.actividades, recursos: dia.recursos, evaluacion: dia.evaluacion,
-             /* Ni los feriados del cronograma ni las jornadas de repaso que declara el docente de
-                Escuela exigen método ni diapositivas (ver diaSinClaseNormal). */
+             /* Ni los feriados del cronograma ni las jornadas especiales que declara el docente
+                —repaso, pruebas, ensayos— exigen método ni diapositivas (ver diaSinClaseNormal). */
              exento: diaSinClaseNormal(s, dia) };
   }), metodoKey, exigirEnlace, porSemana);
   var faltanCasilleros = r.faltanCasilleros, problemasMetodo = r.problemasMetodo, faltanEnlaces = r.faltanEnlaces;
@@ -11267,7 +11309,7 @@ function validarPlanSemanalCalculo(s){
     });
   }
   var completo = dias.length > 0 && !faltanCasilleros.length;
-  /* Incluye también las jornadas de repaso declaradas por el docente de Escuela, para que el aviso
+  /* Incluye también las jornadas especiales declaradas por el propio docente, para que el aviso
      del formulario diga por qué a esos días no se les exige el método. */
   var diasFeriado = dias.map(function(dia, i){
     var etiqueta = etiquetaDeJornada(s, dia);
@@ -11703,22 +11745,27 @@ function refrescarChecklistSemanal(s){
    mientras alguien escribe le haría perder el cursor). Aquí se pone al día solo lo que cambia: la
    casilla "Jornada" y la etiqueta del día, para que vea reflejado lo que acaba de escribir. */
 function sincronizarJornadaEnPantalla(s){
-  if(!planEsDeEscuela(s)) return;
+  if(!s) return;
   (s.dias||[]).forEach(function(dia){
     var caja = document.querySelector('.semanal-day[data-day="' + dia.id + '"]');
     if(!caja || etiquetaDiaSinClase(dia.fecha)) return;
-    var repaso = diaEsRepaso(s, dia);
+    var jornada = jornadaEspecialDelDia(s, dia);
+    var valor = jornada ? jornada.valor : '';
     var sel = caja.querySelector('select[data-df="jornada"]');
-    if(sel && sel.value !== (repaso ? 'repaso' : '')) sel.value = repaso ? 'repaso' : '';
+    if(sel && sel.value !== valor) sel.value = valor;
     var cabeza = caja.querySelector('.day-head');
     if(!cabeza) return;
     var pill = cabeza.querySelector('.pill-jornada');
-    if(repaso && !pill){
+    if(jornada && !pill){
       pill = document.createElement('span');
       pill.className = 'pill pill-blue pill-jornada';
-      pill.textContent = 'Repaso';
+      pill.title = jornada.titulo;
+      pill.textContent = jornada.etiqueta;
       cabeza.insertBefore(pill, cabeza.children[1] || null);
-    } else if(!repaso && pill){ pill.parentNode.removeChild(pill); }
+    } else if(jornada && pill){
+      pill.title = jornada.titulo;
+      pill.textContent = jornada.etiqueta;
+    } else if(!jornada && pill){ pill.parentNode.removeChild(pill); }
   });
 }
 function refrescarChecklistTaller(t){
@@ -12003,23 +12050,25 @@ function semanalDayHtml(dia, i, total, temasEstaSemana, temasPendientes, temasRe
      mismo para que el docente sepa por qué no se le exige el método ni el enlace de ese día
      (ver tipoDiaSinClase). */
   var etiquetaSinClase = etiquetaDiaSinClase(dia.fecha);
-  /* En la Escuela el docente puede declarar el día como jornada de repaso (ver diaEsRepaso): se
-     muestra el selector, y la etiqueta sale igual que la del feriado. Si el cronograma ya marcó el
-     día, manda el cronograma y el selector no hace falta. */
-  var repaso = !etiquetaSinClase && jornada && jornada.esEscuela;
-  var esRepaso = repaso && jornada.esRepaso;
-  var etiquetaDia = etiquetaSinClase || (esRepaso ? 'Repaso' : '');
+  /* El docente puede declarar la jornada del día (ver jornadaEspecialDelDia): se muestra el
+     selector, y la etiqueta sale igual que la del feriado. Si el cronograma ya marcó el día, manda
+     el cronograma y el selector no hace falta. */
+  var eligeJornada = !etiquetaSinClase;
+  var jornadaDia = eligeJornada ? ((jornada && jornada.especial) || null) : null;
+  var etiquetaDia = etiquetaSinClase || (jornadaDia ? jornadaDia.etiqueta : '');
   return ''
   + '<div class="semanal-day" data-day="' + dia.id + '">'
   + '  <div class="day-head"><strong>' + te('Día', isIngles) + ' ' + (i+1) + ' — ' + escapeHtml(fechaLarga) + '</strong>'
   + (etiquetaDia ? '<span class="pill pill-blue' + (etiquetaSinClase ? '' : ' pill-jornada') + '" title="' + escapeHtml(etiquetaSinClase
         ? (te('Día marcado en el cronograma escolar como ', isIngles) + etiquetaSinClase.toLowerCase() + te(': basta con escribir en los casilleros qué se hizo ese día.', isIngles))
-        : te('Jornada de repaso: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.', isIngles)) + '">' + escapeHtml(te(etiquetaDia, isIngles)) + '</span>' : '')
-  + (repaso
+        : te(jornadaDia ? jornadaDia.titulo : '', isIngles)) + '">' + escapeHtml(te(etiquetaDia, isIngles)) + '</span>' : '')
+  + (eligeJornada
       ? '<label class="hint no-print" style="margin-left:10px; display:inline-flex; align-items:center; gap:6px;">' + escapeHtml(te('Jornada:', isIngles))
         + '<select class="cell-input" style="display:inline-block; width:auto;" data-df="jornada">'
-        + '<option value=""' + (esRepaso?'':' selected') + '>' + escapeHtml(te('Clase normal', isIngles)) + '</option>'
-        + '<option value="repaso"' + (esRepaso?' selected':'') + '>' + escapeHtml(te('Repaso / refuerzo', isIngles)) + '</option>'
+        + '<option value=""' + (jornadaDia?'':' selected') + '>' + escapeHtml(te('Clase normal', isIngles)) + '</option>'
+        + JORNADAS_ESPECIALES.map(function(j){
+            return '<option value="' + j.valor + '"' + (jornadaDia && jornadaDia.valor === j.valor ? ' selected' : '') + '>' + escapeHtml(te(j.opcion, isIngles)) + '</option>';
+          }).join('')
         + '</select></label>'
       : '')
   + '    <input type="date" class="cell-input no-print" style="display:inline-block; width:auto; margin-left:10px;'
@@ -12173,7 +12222,7 @@ function renderSemanalForm(d){
     var pendientesDisponibles = temasPendientes.filter(function(t){ return !usadosEnOtrosDias[t]; });
     var reforzarDisponibles = temasReforzar.filter(function(t){ return !usadosEnOtrosDias[t]; });
     return semanalDayHtml(dia, i, (s.dias||[]).length, estaSemanaDisponibles, pendientesDisponibles, reforzarDisponibles, motivoSinSemana, nivelLogroParaDia(dia), nivelLogroMotivo, isIngles, semanalExigeSeleccion(s),
-      {esEscuela: planEsDeEscuela(s), esRepaso: diaEsRepaso(s, dia)});
+      {especial: jornadaEspecialDelDia(s, dia)});
   }).join('');
 
   /* Color de las franjas según el área de la asignatura (ver BANDA_POR_ASIGNATURA). */
