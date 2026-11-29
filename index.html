@@ -3,7 +3,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="20261128213219">
+<meta name="app-build" content="20261128214635">
 <style>
   :root{
     --blue-900:#0A2A5E;
@@ -8758,12 +8758,16 @@ var PCA_EN = {
   /* La casilla "Jornada" del día (ver JORNADAS_ESPECIALES). */
   'Jornada:': 'Session:',
   'Clase normal': 'Regular class',
-  'Repaso / refuerzo': 'Review / reinforcement',
-  'Repaso': 'Review',
+  'Día festivo o programa': 'Holiday or programme',
+  'Día festivo': 'Holiday',
   'Pruebas': 'Tests',
   'Ensayos': 'Rehearsals',
-  'Jornada de repaso: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.':
-    'Review session: just write in the boxes what was done. The method, the slide link and selecting Achievement Levels or Essential Contents are not required.',
+  'Refuerzo (es clase)': 'Reinforcement (it is a class)',
+  'Refuerzo': 'Reinforcement',
+  'Día festivo: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.':
+    'Holiday: just write in the boxes what was done. The method, the slide link and selecting Achievement Levels or Essential Contents are not required.',
+  'Un refuerzo es una clase y se planifica como tal: se le exige igual el método completo, el enlace de las diapositivas y marcar Niveles de Logro y Contenidos Esenciales.':
+    'Reinforcement is a class and is planned as one: the full method, the slide link and selecting Achievement Levels and Essential Contents are still required.',
   'Jornada de pruebas: basta con escribir en los casilleros qué se evaluó. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.':
     'Test session: just write in the boxes what was assessed. The method, the slide link and selecting Achievement Levels or Essential Contents are not required.',
   'Jornada de ensayos: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.':
@@ -11126,9 +11130,9 @@ function docenteDesarrollaMomentosPorSemana(docenteId){
   return !!(d && d.momentosPorSemana);
 }
 /* ---------- Jornadas especiales del día ----------
-   Hay días en que no se avanza materia nueva: el repaso navideño, el de fin de parcial, las
-   jornadas de refuerzo, los días dedicados a tomar pruebas y los ensayos de un programa o una casa
-   abierta. Pedirle a esos días los momentos del método y el enlace de las diapositivas es
+   Hay días en que no hay clase que planificar: el día festivo con su repaso o su programa —el
+   navideño, el de fin de parcial—, el día dedicado a tomar pruebas y el ensayo de un programa o
+   una casa abierta. Pedirle a esos días los momentos del método y el enlace de las diapositivas es
    reclamarles una clase que no hubo, y marcar cada uno en el cronograma escolar no tiene sentido
    porque no son iguales para todo el colegio: cada docente los acomoda a su curso.
 
@@ -11137,26 +11141,38 @@ function docenteDesarrollaMomentosPorSemana(docenteId){
    Recursos y Evaluación, pero no se le exige el método, ni el enlace, ni marcar Niveles de Logro
    ni Contenidos Esenciales.
 
-   El repaso se reconoce de dos maneras: por la casilla "Jornada" del día, y también si lo escribe
-   con sus palabras en las Actividades. La lista de frases es corta a propósito: un "repaso" suelto
-   es parte normal de cualquier clase y no puede eximir de nada. Las pruebas y los ensayos solo se
-   reconocen por la casilla, y por la misma razón: tomar una prueba o ensayar algo es parte
-   corriente de una clase normal, así que debe ser el docente quien declare que el día entero se
-   fue en eso. */
+   EL REFUERZO NO ES UNO DE ESOS DÍAS, y por eso está en la lista pero no exime de nada. Un
+   refuerzo es una clase: se prepara, tiene su momento de anticipación, su construcción y su
+   consolidación, y se dicta con diapositivas como cualquier otra. Se le ofrece al docente para que
+   pueda dejar escrito qué fue ese día, no para ahorrarse la planificación. La casilla se separó en
+   dos justamente porque "Repaso / refuerzo" mezclaba las dos cosas y dejaba sin método a días que
+   sí eran clase.
+
+   El día festivo se reconoce de dos maneras: por la casilla "Jornada", y también si el docente de
+   Escuela lo escribe con sus palabras en las Actividades. Las frases que valen tienen que nombrar
+   la fiesta (el repaso, el ensayo, el baile, la coreografía o el programa NAVIDEÑO): un "repaso"
+   suelto, un "día de repaso" o un "repaso general" son parte corriente de cualquier clase y no
+   eximen de nada. Las pruebas, los ensayos y el refuerzo solo se reconocen por la casilla, por la
+   misma razón: tomar una prueba o reforzar un tema pasa en una clase normal, así que debe ser el
+   docente quien declare que el día entero se fue en eso. */
 var JORNADAS_ESPECIALES = [
-  {valor:'repaso', opcion:'Repaso / refuerzo', etiqueta:'Repaso',
-   titulo:'Jornada de repaso: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.'},
-  {valor:'pruebas', opcion:'Pruebas', etiqueta:'Pruebas',
+  {valor:'repaso', exime:true, color:'pill-blue', opcion:'Día festivo o programa', etiqueta:'Día festivo',
+   titulo:'Día festivo: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.'},
+  {valor:'pruebas', exime:true, color:'pill-blue', opcion:'Pruebas', etiqueta:'Pruebas',
    titulo:'Jornada de pruebas: basta con escribir en los casilleros qué se evaluó. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.'},
-  {valor:'ensayos', opcion:'Ensayos', etiqueta:'Ensayos',
-   titulo:'Jornada de ensayos: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.'}
+  {valor:'ensayos', exime:true, color:'pill-blue', opcion:'Ensayos', etiqueta:'Ensayos',
+   titulo:'Jornada de ensayos: basta con escribir en los casilleros qué se hizo. No se exige el método, ni el enlace de las diapositivas, ni marcar Niveles de Logro o Contenidos Esenciales.'},
+  {valor:'refuerzo', exime:false, color:'pill-gold', opcion:'Refuerzo (es clase)', etiqueta:'Refuerzo',
+   titulo:'Un refuerzo es una clase y se planifica como tal: se le exige igual el método completo, el enlace de las diapositivas y marcar Niveles de Logro y Contenidos Esenciales.'}
 ];
 function jornadaPorValor(v){
   var dato = String(v || '');
   for(var i=0; i<JORNADAS_ESPECIALES.length; i++){ if(JORNADAS_ESPECIALES[i].valor === dato) return JORNADAS_ESPECIALES[i]; }
   return null;
 }
-var REPASO_FRASES = /(repaso|refuerzo|actividad(es)?|programa|jornada|semana)\s+(de\s+|del\s+)?navide|semana\s+de\s+repaso|jornada\s+de\s+repaso|d[ií]a\s+de\s+repaso|repaso\s+general|repaso\s+y\s+refuerzo/i;
+/* "navid" y no "navideño" a propósito: cubre navideño, navideña y Navidad, que es como lo
+   escriben indistintamente. */
+var REPASO_FRASES = /(repaso|refuerzo|ensayo|baile|coreograf\w*|actividad(es)?|programa|jornada|semana|d[ií]a)\s+(de\s+|del\s+|de\s+la\s+)?navid/i;
 function cursoDelPlan(s){ return ((s && s.curso)==='Otro…' ? (s.cursoManual||'') : ((s && s.curso)||'')); }
 function planEsDeEscuela(s){ return !!s && esEscuelaPorNivelCurso(s.nivel, cursoDelPlan(s)); }
 /* La casilla la tiene todo el mundo: Escuela, Colegio e Inglés. Empezó siendo de la Escuela, pero
@@ -11176,14 +11192,17 @@ function jornadaEspecialDelDia(s, dia){
   if(!planEsDeEscuela(s)) return null;
   return REPASO_FRASES.test(richTextToPlain(dia.actividades||'')) ? jornadaPorValor('repaso') : null;
 }
-/* Lo que hace que a un día no se le exija clase normal: el cronograma escolar o la jornada que
-   declara el propio docente. */
+/* Lo que hace que a un día no se le exija clase normal: el cronograma escolar, o una jornada
+   declarada DE LAS QUE EXIMEN. El refuerzo está declarado pero no exime: sigue siendo clase. */
 function diaSinClaseNormal(s, dia){
-  return esFeriadoEscolar(dia && dia.fecha) || !!jornadaEspecialDelDia(s, dia);
+  var jornada = jornadaEspecialDelDia(s, dia);
+  return esFeriadoEscolar(dia && dia.fecha) || !!(jornada && jornada.exime);
 }
+/* Para el aviso "Días sin clase normal" del panel de estado: solo las que eximen, porque de eso
+   habla ese aviso. La etiqueta del refuerzo se ve en el encabezado del día, no aquí. */
 function etiquetaDeJornada(s, dia){
   var jornada = jornadaEspecialDelDia(s, dia);
-  return etiquetaDiaSinClase(dia && dia.fecha) || (jornada ? jornada.etiqueta : '');
+  return etiquetaDiaSinClase(dia && dia.fecha) || (jornada && jornada.exime ? jornada.etiqueta : '');
 }
 
 /* ---------- Campos que se exigen desde la semana del 23 de noviembre de 2026 ----------
@@ -11758,14 +11777,13 @@ function sincronizarJornadaEnPantalla(s){
     var pill = cabeza.querySelector('.pill-jornada');
     if(jornada && !pill){
       pill = document.createElement('span');
-      pill.className = 'pill pill-blue pill-jornada';
-      pill.title = jornada.titulo;
-      pill.textContent = jornada.etiqueta;
       cabeza.insertBefore(pill, cabeza.children[1] || null);
-    } else if(jornada && pill){
+    } else if(!jornada && pill){ pill.parentNode.removeChild(pill); pill = null; }
+    if(jornada && pill){
+      pill.className = 'pill ' + jornada.color + ' pill-jornada';
       pill.title = jornada.titulo;
       pill.textContent = jornada.etiqueta;
-    } else if(!jornada && pill){ pill.parentNode.removeChild(pill); }
+    }
   });
 }
 function refrescarChecklistTaller(t){
@@ -12059,7 +12077,7 @@ function semanalDayHtml(dia, i, total, temasEstaSemana, temasPendientes, temasRe
   return ''
   + '<div class="semanal-day" data-day="' + dia.id + '">'
   + '  <div class="day-head"><strong>' + te('Día', isIngles) + ' ' + (i+1) + ' — ' + escapeHtml(fechaLarga) + '</strong>'
-  + (etiquetaDia ? '<span class="pill pill-blue' + (etiquetaSinClase ? '' : ' pill-jornada') + '" title="' + escapeHtml(etiquetaSinClase
+  + (etiquetaDia ? '<span class="pill ' + (etiquetaSinClase ? 'pill-blue' : (jornadaDia.color + ' pill-jornada')) + '" title="' + escapeHtml(etiquetaSinClase
         ? (te('Día marcado en el cronograma escolar como ', isIngles) + etiquetaSinClase.toLowerCase() + te(': basta con escribir en los casilleros qué se hizo ese día.', isIngles))
         : te(jornadaDia ? jornadaDia.titulo : '', isIngles)) + '">' + escapeHtml(te(etiquetaDia, isIngles)) + '</span>' : '')
   + (eligeJornada
