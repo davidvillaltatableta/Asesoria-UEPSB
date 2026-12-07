@@ -3,7 +3,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="20261201081100">
+<meta name="app-build" content="20261207144529">
 <style>
   :root{
     --blue-900:#0A2A5E;
@@ -930,22 +930,83 @@ var DIAS_LARGO_EN = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday'
 var MESES_LARGO_EN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 /* isIngles es opcional (por defecto español) — solo el Plan Semanal en modo inglés lo pasa en
    true; el resto de usos (Disciplina, Consultas) siguen en español sin tocarlos. */
+/* new Date(año, mes, día) trata los años de 0 a 99 como 1900-1999: new Date(20, 11, 7) no es el 7
+   de diciembre del año 20, sino de 1920. Por eso el año se asigna aparte, con setFullYear: una
+   fecha mal escrita debe verse mal, no disfrazada de un año que nadie tecleó. */
+function fechaDesdeISO(iso){
+  var p = String(iso||'').split('-');
+  var d = new Date(parseInt(p[0],10), parseInt(p[1],10)-1, parseInt(p[2],10));
+  if(!isNaN(d.getTime())) d.setFullYear(parseInt(p[0],10));
+  return d;
+}
 function fmtDateLargo(iso, isIngles){
   if(!iso) return '';
-  var p = iso.split('-');
-  var d = new Date(parseInt(p[0],10), parseInt(p[1],10)-1, parseInt(p[2],10));
+  var d = fechaDesdeISO(iso);
   if(isNaN(d.getTime())) return '';
   if(isIngles) return MESES_LARGO_EN[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + ' (' + DIAS_LARGO_EN[d.getDay()] + ')';
   return DIAS_LARGO[d.getDay()] + ', ' + d.getDate() + ' de ' + MESES_LARGO[d.getMonth()] + ' ' + d.getFullYear();
 }
 function addDays(iso, n){
   if(!iso) return '';
-  var p = iso.split('-');
-  var d = new Date(parseInt(p[0],10), parseInt(p[1],10)-1, parseInt(p[2],10));
+  var d = fechaDesdeISO(iso);
   if(isNaN(d.getTime())) return '';
   d.setDate(d.getDate() + n);
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 }
+
+/* ---------- Fechas escritas a mano ----------
+   Un <input type="date"> no avisa cuando el docente termina de escribir, sino en cuanto sus tres
+   casillas tienen algo, aunque vaya a mitad de camino. Escribiendo el día 10 el campo pasa por el
+   1; escribiendo el año 2026 pasa por 2, 20 y 202. Cada uno de esos pasos es una fecha válida para
+   el navegador, así que dispara 'change', el formulario se vuelve a dibujar y el campo pierde el
+   foco: lo que quedó a medias es lo que se guarda. Y como new Date(20, …) interpreta los años de 0
+   a 99 como 1900-1999, un año a medias se mostraba en pantalla como 1920.
+   Mientras el docente teclea, esos avisos se retienen aquí y no llegan al resto de la aplicación;
+   se entrega uno solo cuando deja de escribir o sale del campo, ya con la fecha completa. Si sale
+   con el año a medias, se repone la fecha que el plan tenía y se le avisa. Elegir con el
+   calendario no pasa por el teclado, así que sigue surtiendo efecto al instante. */
+var ANIO_FECHA_MIN = 1900, ANIO_FECHA_MAX = 2100;
+var ESPERA_TECLEO_FECHA = 900;   /* ms de silencio que dan por terminada la escritura */
+function fechaCompleta(v){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  var anio = parseInt(v.slice(0,4), 10);
+  return anio >= ANIO_FECHA_MIN && anio <= ANIO_FECHA_MAX;
+}
+function esCampoFecha(el){ return !!el && el.tagName === 'INPUT' && el.type === 'date'; }
+var fechaEnEdicion = null, fechaTemporizador = null;
+/* alSalir: el docente ya dejó el campo, así que una fecha a medias ya no se va a completar. */
+function entregaFechaTecleada(alSalir){
+  var el = fechaEnEdicion;
+  clearTimeout(fechaTemporizador); fechaTemporizador = null;
+  if(!el || !document.body.contains(el)){ fechaEnEdicion = null; return; }
+  if(el.value && !fechaCompleta(el.value)){
+    if(!alSalir) return;                       /* sigue escribiendo: se le espera */
+    fechaEnEdicion = null;
+    /* El atributo value es lo que se dibujó desde el plan guardado: repone exactamente eso. */
+    el.value = el.getAttribute('value') || '';
+    toast('Esa fecha quedó a medio escribir: el año necesita sus cuatro cifras.', 'error');
+    return;
+  }
+  fechaEnEdicion = null;
+  if(el.value === (el.getAttribute('value') || '')) return;   /* no cambió nada */
+  el.dispatchEvent(new Event('input',  {bubbles:true}));
+  el.dispatchEvent(new Event('change', {bubbles:true}));
+}
+document.addEventListener('keydown', function(ev){
+  if(!esCampoFecha(ev.target)) return;
+  if(fechaEnEdicion && fechaEnEdicion !== ev.target) entregaFechaTecleada(true);
+  fechaEnEdicion = ev.target;
+  clearTimeout(fechaTemporizador);
+  fechaTemporizador = setTimeout(function(){ entregaFechaTecleada(false); }, ESPERA_TECLEO_FECHA);
+}, true);
+['input','change'].forEach(function(evento){
+  document.addEventListener(evento, function(ev){
+    if(ev.target === fechaEnEdicion) ev.stopImmediatePropagation();
+  }, true);
+});
+document.addEventListener('focusout', function(ev){
+  if(ev.target === fechaEnEdicion) entregaFechaTecleada(true);
+}, true);
 
 function especialidadesFor(nivel){ return ESPECIALIDADES[nivel] || []; }
 var CURSOS_BACHILLERATO_ESP = {
@@ -1311,6 +1372,43 @@ function findMiPca(docenteId, nivel, especialidad, curso, asignatura){
     if((pAsig||'')!==(asignatura||'')) return false;
     return true;
   }) || null;
+}
+/* ---------- Dos PCA con las MISMAS cinco columnas ----------
+   findMiPca (arriba) es como el Plan Semanal y el Taller encuentran su PCA: docente + nivel +
+   especialidad + curso + asignatura. Usa .find(), o sea que si el docente tiene DOS PCA con esas
+   cinco iguales se queda con el PRIMERO de la lista — y cuál sea el primero no lo decide nadie:
+   depende del orden en que Firestore devolvió los documentos esa vez. El docente ve un PCA en la
+   lista, escribe su plan, y el plan puede quedar enganchado al otro.
+   Pasó el 28-11-2026: una docente importó de una compañera el PCA que esa misma compañera le
+   había importado a ella semanas antes, le volvió a poner su propio curso, y terminó con dos PCA
+   de Ciencias Naturales para 3.º EGB A. Sus 10 planes siguieron en el original y la copia quedó
+   sin un solo plan. Era el único caso entre los 216 PCA del sistema, y la idea es que no haya más:
+   de aquí salen el aviso permanente del formulario y la pregunta al guardar. */
+function pcasHermanosDe(p){
+  if(!p || !p.docenteId) return [];
+  var curso = p.curso==='Otro…' ? (p.cursoManual||'') : (p.curso||'');
+  var asig  = p.asignatura==='Otra…' ? (p.asignaturaManual||'') : (p.asignatura||'');
+  /* Un PCA a medio llenar (sin curso o sin asignatura) todavía no compite con nadie: avisarle
+     ahí sería regañarlo por no haber terminado de elegir. */
+  if(!curso || !asig) return [];
+  return load(LS.PCA).filter(function(x){
+    if(x.id===p.id || x.docenteId!==p.docenteId) return false;
+    if((x.nivel||'')!==(p.nivel||'')) return false;
+    if((x.especialidad||'')!==(p.especialidad||'')) return false;
+    if((x.curso==='Otro…' ? (x.cursoManual||'') : (x.curso||'')) !== curso) return false;
+    return (x.asignatura==='Otra…' ? (x.asignaturaManual||'') : (x.asignatura||'')) === asig;
+  });
+}
+/* Cuántos Planes Semanales y Talleres Prácticos están enganchados a un PCA. Se usa para avisar
+   antes de eliminarlo: borrar el PCA no borra los planes, los deja apuntando a un documento que
+   ya no existe, y hasta ahora eso pasaba sin que nadie lo dijera (24 planes de tres docentes
+   quedaron así). */
+function planesEnganchadosA(pcaId){
+  if(!pcaId) return {semanal: [], taller: []};
+  return {
+    semanal: load(LS.SEMANAL).filter(function(s){ return s.pcaId===pcaId; }),
+    taller:  load(LS.TALLER).filter(function(t){ return t.pcaId===pcaId; })
+  };
 }
 function semanasDePca(pcaId){
   if(!pcaId) return [];
@@ -8445,7 +8543,7 @@ function renderPcaImportarPicker(d){
     }).join('') + '</div>';
   }
   return ''
-  + '<div class="page-head"><div><div class="eyebrow">PCA</div><h1>Importar Plan Curricular de otro docente</h1><p>El contenido se carga en un PCA nuevo para que lo revises y ajustes (por ejemplo, el curso) antes de guardarlo — no reemplaza nada automáticamente.</p></div></div>'
+  + '<div class="page-head"><div><div class="eyebrow">PCA</div><h1>Importar Plan Curricular de otro docente</h1><p>El contenido se copia a un PCA nuevo, tuyo y aparte: el del otro docente no se toca, y lo que edites aquí no le llega a él. Llega con TU curso (no el suyo) y no se guarda hasta que lo revises y presiones “Guardar plan”.</p></div></div>'
   + '<div class="card">'
   + '  <div class="field-row">'
   + '    <div class="field"><label>Nivel</label><select class="cell-select" id="piNivel">' + optionsHtml(NIVELES, f.nivel, 'Elija un elemento…') + '</select></div>'
@@ -8509,8 +8607,20 @@ async function importarPca(pcaId){
     return { id: uid('un'), nombre: nombre, filas: filas.map(function(f){ return Object.assign({}, f, {id: uid('wk')}); }) };
   });
   if(unidades.length===0) unidades = [{id:uid('un'), nombre:'Unidad 1', filas:[weekRow(1)]}];
+  /* ---------- El Curso NO se hereda del otro docente ----------
+     Nivel, Especialidad y Asignatura las eligió el propio docente en el buscador de importación
+     (solo ve los PCA que coinciden con esas tres), así que son suyas. El CURSO no: venía tal cual
+     del PCA de origen, y si no se acordaba de cambiarlo quedaba guardado con el paralelo ajeno.
+     De ahí salieron los dos líos más caros del año: el PCA de Lengua de una docente quedó como
+     3.º EGB B siendo de 3.º EGB A —11 planes suyos sin casilleros—, y una copia de Ciencias
+     Naturales volvió a 3.º EGB A y se convirtió en el segundo PCA del mismo curso.
+     Ahora llega en blanco, para que elija el suyo antes de guardar; si su Carga Horaria dice sin
+     ambigüedad cuál es, se lo deja ya elegido. Mientras siga vacío, la Revisión del PCA se lo
+     reclama (validarPca). */
+  var cursoPropio = cursoPropioAlImportar(d.id, header.nivel, header.especialidad, asignaturaDePca(header));
   state.editingPca = Object.assign({}, header, {
     id: uid('pca'), docenteId: d.id, locked: false, fechaLimite: fechaLimiteVigente('pca'),
+    curso: cursoPropio, cursoManual: '',
     temporalizacion: (header.temporalizacion||[]).map(function(t){ return Object.assign({}, t, {id: uid('tm')}); }),
     unidades: unidades, elaboradoPor: nombreFormal(d),
     importadoDeDocente: docenteFuente ? nombreFormal(docenteFuente) : '(docente eliminado)', importadoFecha: nowISO(),
@@ -8518,8 +8628,37 @@ async function importarPca(pcaId){
   });
   state.pcaImportando = false; state.pcaImportFiltro = null;
   state.pcaReturnTo = 'pcalist';
-  toast('Se importó el PCA de ' + (docenteFuente?nombreFormal(docenteFuente):'otro docente') + '. Ajusta lo que necesites (p.ej. el curso) y presiona "Guardar plan" para crearlo.', 'success');
+  toast(cursoPropio
+    ? 'Se importó el PCA de ' + (docenteFuente?nombreFormal(docenteFuente):'otro docente') + ' y quedó a tu nombre, para ' + cursoPropio + ' (tu curso, según tu Carga Horaria). Revísalo y presiona "Guardar plan".'
+    : 'Se importó el PCA de ' + (docenteFuente?nombreFormal(docenteFuente):'otro docente') + ' y quedó a tu nombre. Falta una cosa: elige TU Curso / Grado en Datos Informativos y presiona "Guardar plan".',
+    'success');
   go('pcaform');
+}
+/* Qué curso ponerle a un PCA recién importado. Sale de la Carga Horaria de quien importa, y solo
+   cuando no hay ninguna duda: si dicta esa misma asignatura en dos paralelos, elegir por él sería
+   volver a adivinar —que es justo lo que se quiere evitar— y es mejor dejarlo en blanco. Tampoco
+   se propone un curso para el que ya tiene un PCA: sería fabricar el duplicado de una. */
+function cursoPropioAlImportar(docenteId, nivel, especialidad, asignatura){
+  var lista = cursosPropiosPara(docenteId, nivel, especialidad, asignatura);
+  if(lista.length !== 1) return '';
+  if(findMiPca(docenteId, nivel, especialidad, lista[0], asignatura)) return '';
+  return lista[0];
+}
+/* En qué cursos dicta este docente esa asignatura, según SU Carga Horaria. Lo usan las dos
+   importaciones (PCA y Plan Semanal) para poner el curso propio en lugar del ajeno. */
+function cursosPropiosPara(docenteId, nivel, especialidad, asignatura){
+  if(!asignatura) return [];
+  var cursos = {};
+  misCargaRows(docenteId).forEach(function(r){
+    if((r.nivel||'')!==(nivel||'')) return;
+    if((r.especialidad||'')!==(especialidad||'')) return;
+    var a = r.asignatura==='Otra…' ? (r.asignaturaManual||'') : (r.asignatura||'');
+    if(a !== asignatura) return;
+    /* Solo cursos del catálogo: un curso escrito a mano ("Otro…") no existe como opción en el
+       desplegable, así que ponerlo dejaría el campo mostrando "Elija un elemento…". */
+    if(r.curso && r.curso!=='Otro…') cursos[r.curso] = 1;
+  });
+  return Object.keys(cursos).sort();
 }
 function bindPcaListSharedEvents(){
   if(document.getElementById('apfDocente')) bindAdminFiltroBarraEvents(state.adminPcaFilter, 'apf');
@@ -8545,7 +8684,18 @@ function bindPcaListSharedEvents(){
   });
   document.querySelectorAll('[data-delete-pca]').forEach(function(btn){
     btn.onclick = function(){
-      confirmDialog('¿Eliminar este plan curricular anual?', function(){
+      /* Eliminar un PCA no toca los Planes Semanales ni los Talleres que lo usan: se quedan con el
+         pcaId de un documento que ya no existe, y en el formulario aparecen sin Niveles de Logro
+         ni Contenidos Esenciales, sin decir por qué. Así quedaron 24 planes de tres docentes y 3
+         talleres de dos. Antes de borrar, se dice en voz alta cuántos van a quedar colgando. */
+      var enganchados = planesEnganchadosA(btn.getAttribute('data-delete-pca'));
+      var piezas = [];
+      if(enganchados.semanal.length) piezas.push(enganchados.semanal.length + (enganchados.semanal.length===1 ? ' Plan Semanal' : ' Planes Semanales'));
+      if(enganchados.taller.length)  piezas.push(enganchados.taller.length + (enganchados.taller.length===1 ? ' Taller Práctico' : ' Talleres Prácticos'));
+      var pregunta = piezas.length
+        ? 'Hay ' + piezas.join(' y ') + ' usando este Plan Curricular. Al eliminarlo NO se borran, pero se quedan sin sus Niveles de Logro, sus Contenidos Esenciales y su Unidad Didáctica, y habrá que volver a engancharlos uno por uno. ¿Eliminarlo igual?'
+        : '¿Eliminar este plan curricular anual?';
+      confirmDialog(pregunta, function(){
         var id = btn.getAttribute('data-delete-pca');
         var pcaRegistro = load(LS.PCA).find(function(p){ return p.id===id; });
         var contRegistros = load(LS.CONT).filter(function(c){ return c.pcaId===id; });
@@ -8676,6 +8826,16 @@ function validarPca(p){
   var unidades = p.unidades || [];
   var temporalizacion = p.temporalizacion || [];
   var problemas = [];
+
+  /* 0. Datos Informativos. Un PCA sin Curso o sin Asignatura no lo encuentra NINGÚN Plan Semanal:
+     el enlace compara justamente esas columnas (findMiPca). Hasta ahora la Revisión del PCA no lo
+     miraba —solo revisaba las semanas—, así que se podía guardar y entregar un PCA que ningún plan
+     iba a poder usar. Importa desde que el PCA importado llega sin curso a propósito: este es el
+     recordatorio de que falta elegir el propio. */
+  var cursoPca = p.curso==='Otro…' ? (p.cursoManual||'') : (p.curso||'');
+  var asigPca  = p.asignatura==='Otra…' ? (p.asignaturaManual||'') : (p.asignatura||'');
+  if(!String(cursoPca).trim()) problemas.push('Falta elegir el Curso / Grado en Datos Informativos: sin curso, tus Planes Semanales no pueden encontrar este PCA.');
+  if(!String(asigPca).trim()) problemas.push('Falta elegir la Asignatura en Datos Informativos: sin asignatura, tus Planes Semanales no pueden encontrar este PCA.');
 
   /* 1. Temporalización contra unidades reales. */
   if(temporalizacion.length && unidades.length && temporalizacion.length !== unidades.length){
@@ -8960,6 +9120,8 @@ var PCA_EN = {
     'The linked Annual Curriculum Plan (PCA) does not have any weeks registered in Contents yet.',
   'La fecha ingresada no coincide con el rango Fecha Inicio/Fin de ninguna semana del PCA. Revisa esas fechas en el PCA, o corrige la fecha aquí.':
     'The date entered does not match the Start/End date range of any week in the PCA. Check those dates in the PCA, or correct the date here.',
+  'Elige la Fecha de la semana y aparecerán los Niveles de Logro y los Contenidos Esenciales que le tocan.':
+    'Choose the week’s Date and the matching Achievement Levels and Essential Contents will appear.',
   'No se encontró un Plan Curricular Anual (PCA) para este nivel, curso y asignatura. Créalo primero en "Planes Curriculares (PCA)".':
     'No Annual Curriculum Plan (PCA) was found for this level, course and subject. Create it first under "Annual Curriculum Plans".',
   'No hay una semana del PCA cuya fecha coincida con la fecha puesta en este plan semanal.':
@@ -9009,7 +9171,36 @@ function pcaToolbarHtml(p){
     + (ajeno ? '<div class="lock-banner no-print">👁️ Vista de revisión (solo lectura): este PCA pertenece a otro docente. Solo él puede modificarlo.</div>'
       : (locked ? '<div class="lock-banner no-print">🔒 ' + te('Este plan fue bloqueado por un administrador y no puede editarse. Si necesitas una corrección, contacta a un administrador.', isIngles) + '</div>' : ''))
     + avisoJefeEditandoHtml(p, 'el PCA')
+    + avisoPcaDuplicadoHtml(p)
     + (p.importadoDeDocente ? '<div class="lock-banner no-print">📥 Importado del plan de <strong>' + escapeHtml(p.importadoDeDocente) + '</strong> el ' + escapeHtml(fmtDateTime(p.importadoFecha)) + '. Revisa y ajusta el contenido antes de guardar.</div>' : '');
+}
+/* Aviso permanente mientras el PCA de la pantalla choca con otro del mismo docente. Va en el
+   formulario y no en la lista a propósito: el choque suele nacer AQUÍ, al cambiar el Curso de un
+   PCA importado (que llega con el curso del docente de origen) y ponerle el propio, que resulta
+   ser el que ya tenía otro PCA. Se vuelve a dibujar en cada cambio de Nivel/Curso/Asignatura
+   —renderPcaFormAgain—, así que aparece y desaparece en el momento. */
+function avisoPcaDuplicadoHtml(p){
+  var otros = pcasHermanosDe(p);
+  if(!otros.length) return '';
+  var detalle = otros.map(function(o){
+    var n = planesEnganchadosA(o.id).semanal.length;
+    return 'el creado el ' + fmtDateTime(o.createdAt) + ' (' + (n ? n + (n===1?' plan de clase enganchado':' planes de clase enganchados') : 'ningún plan enganchado') + ')';
+  }).join(' y ');
+  var mios = planesEnganchadosA(p.id).semanal.length;
+  return '<div class="lock-banner no-print" style="background:var(--gold-100); border-color:#C9A227; color:#8A6400;">'
+    + '⚠️ Ya tienes otro Plan Curricular de <strong>' + escapeHtml(asignaturaDePca(p) || 'esta asignatura') + '</strong> para <strong>' + escapeHtml(cursoDePca(p) || 'este curso') + '</strong>: ' + escapeHtml(detalle) + '. '
+    + 'Este que estás viendo ' + (mios ? 'tiene ' + mios + (mios===1?' plan':' planes') : 'no tiene ninguno') + '. '
+    + 'Con dos planes iguales, el Plan Semanal no puede saber cuál es el tuyo y engancha al que encuentre primero. '
+    + 'Deja uno solo: pasa a mano lo que falte y elimina el otro, o cámbiale el Curso si en realidad es de otro paralelo.'
+    + '</div>';
+}
+function avisoDuplicadoAntesDeGuardar(p, hermano, enHermano, alConfirmar){
+  confirmDialog(
+    'Ya tienes un Plan Curricular de ' + (asignaturaDePca(p) || 'esta asignatura') + ' para ' + (cursoDePca(p) || 'este curso') + ', '
+    + 'creado el ' + fmtDateTime(hermano.createdAt) + (enHermano ? ' y con ' + enHermano + (enHermano===1 ? ' plan de clase enganchado' : ' planes de clase enganchados') : ' y sin planes enganchados') + '. '
+    + 'Si guardas este, tendrás dos para el mismo curso y tus planes semanales no podrán saber cuál usar: se engancharán al que encuentren primero. '
+    + 'Si lo que querías era actualizar el que ya tienes, cancela y ábrelo desde la lista.',
+    alConfirmar, 'Guardar de todos modos');
 }
 
 function renderPcaForm(d){
@@ -9195,7 +9386,10 @@ function bindPcaFormEvents(){
   document.getElementById('btnBackToList').onclick = function(){ go(state.pcaReturnTo || 'pcalist'); };
   var saveBtn = document.getElementById('btnSavePca');
   if(saveBtn) saveBtn.onclick = function(){
-    savePca(p);
+    /* Si savePca abrió una pregunta (p.ej. "este PCA quedaría repetido"), no se sale del
+       formulario: el docente todavía no decidió nada y salir le dejaría la pantalla de la lista
+       detrás del diálogo, sin saber si se guardó. */
+    if(savePca(p) === 'preguntando') return;
     go(state.pcaReturnTo || 'pcalist');
   };
   document.getElementById('btnExportWordNow').onclick = function(){ if(!locked) savePca(p, true); exportPcaWord(p.id); };
@@ -9480,6 +9674,20 @@ function savePca(p, silent){
       + '(seguramente la información todavía no había terminado de cargar). Recarga la página y vuelve a abrirlo. No se ha perdido nada.', 'error');
     return;
   }
+  /* ---------- Aviso: este PCA quedaría repetido ----------
+     Se pregunta al pulsar "Guardar plan" (no en el autoguardado, que no puede abrir un diálogo
+     mientras el docente escribe). Una sola vez por PCA y por sesión: si el docente decide seguir,
+     no se le vuelve a preguntar en cada guardado, pero el aviso amarillo del formulario se queda
+     puesto mientras el choque exista. */
+  if(!silent && !p._duplicadoConfirmado && pcasHermanosDe(p).length){
+    var hermano = pcasHermanosDe(p)[0];
+    var enHermano = planesEnganchadosA(hermano.id).semanal.length;
+    avisoDuplicadoAntesDeGuardar(p, hermano, enHermano, function(){
+      p._duplicadoConfirmado = true;
+      savePca(p, silent);
+    });
+    return 'preguntando';
+  }
   delete p._forzarGuardado;
   var isNew = !existingHeader;
   var ownerId = existingHeader ? existingHeader.docenteId : d.id;
@@ -9642,6 +9850,10 @@ function esInicioDeLineaRte(nodo, editable){
 }
 function bindRteToolbars(root){
   if(!root) return;
+  /* Los botones y los desplegables de la barra se sacan del recorrido del tabulador. Cada casillero
+     tiene catorce, así que dejarlos dentro obligaría a pulsar Tab quince veces para pasar de
+     Actividades a Recursos. Con el ratón se siguen usando igual. */
+  root.querySelectorAll('.rte-toolbar button, .rte-toolbar select').forEach(function(ctrl){ ctrl.tabIndex = -1; });
   root.querySelectorAll('[data-rte-cmd]').forEach(function(btn){
     btn.addEventListener('mousedown', function(e){ e.preventDefault(); });
     btn.addEventListener('click', function(){
@@ -9691,10 +9903,17 @@ function bindRteToolbars(root){
         window.open(a.href, '_blank', 'noopener');
       }
     });
-    /* Tab / Shift+Tab como en Word: aumenta o reduce la sangría del párrafo o ítem de lista donde
-       está el cursor, en vez de mover el foco al siguiente campo del formulario. */
+    /* Tab dentro de una lista baja o sube de nivel el ítem, como en Word. Fuera de una lista, Tab
+       hace lo que todo el mundo espera de un formulario: pasar al casillero siguiente. Antes
+       aplicaba sangría siempre, y entonces no había manera de avanzar con el teclado. Para poner
+       sangría en un párrafo suelto están los botones →| y |← de la barra. */
     editable.addEventListener('keydown', function(e){
       if(e.key !== 'Tab') return;
+      var sel = window.getSelection();
+      var nodo = (sel && sel.rangeCount) ? sel.getRangeAt(0).startContainer : null;
+      var desde = nodo ? (nodo.nodeType === 3 ? nodo.parentElement : nodo) : null;
+      var item = (desde && desde.closest) ? desde.closest('li') : null;
+      if(!item || !editable.contains(item)) return;   /* que el navegador mueva el foco */
       e.preventDefault();
       document.execCommand(e.shiftKey ? 'outdent' : 'indent', false, null);
       actualizarBarraRteActiva(editable);
@@ -10542,7 +10761,7 @@ function renderSemanalImportarPicker(d){
     }).join('') + '</div>';
   }
   return ''
-  + '<div class="page-head"><div><div class="eyebrow">Plan Semanal</div><h1>Importar Plan Semanal de otro docente</h1><p>El contenido se carga en un plan nuevo (con la fecha en blanco, para que elijas a qué semana corresponde) — no reemplaza nada automáticamente.</p></div></div>'
+  + '<div class="page-head"><div><div class="eyebrow">Plan Semanal</div><h1>Importar Plan Semanal de otro docente</h1><p>El contenido se copia a un plan nuevo, tuyo y aparte: el del otro docente no se toca, y lo que edites aquí no le llega a él. Llega con TU curso (no el suyo) y con la fecha en blanco, para que elijas a qué semana corresponde. No se guarda hasta que presiones “Guardar plan”.</p></div></div>'
   + '<div class="card">'
   + '  <div class="field-row">'
   + '    <div class="field"><label>Nivel</label><select class="cell-select" id="siNivel">' + optionsHtml(NIVELES, f.nivel, 'Elija un elemento…') + '</select></div>'
@@ -10577,10 +10796,22 @@ function importarSemanal(semId){
   var s = documentoParaImportar(LS.SEMANAL, semId);
   if(!s){ toast('No se pudo abrir ese plan para importarlo. Vuelve a elegirlo e inténtalo otra vez.', 'error'); return; }
   var docenteFuente = allDocentes().find(function(x){ return x.id===s.docenteId; });
+  /* ---------- El curso que llega es el SUYO, no el del otro docente ----------
+     Aquí el curso ajeno nunca se heredó (llegaba en blanco), pero dejarlo vacío tiene su propio
+     costo: el docente tiene que acordarse de elegirlo, y si no lo hace el plan queda sin curso y
+     por tanto sin PCA, sin Niveles de Logro y sin Contenidos Esenciales. Al 01-12-2026 hay más de
+     50 planes así. Si su Carga Horaria dice sin ambigüedad en qué curso dicta esa asignatura, se
+     lo dejamos puesto y, de paso, enganchado a SU propio PCA — no al del docente de origen, que
+     no se toca. Si dicta en varios paralelos se queda en blanco: elegir por él sería adivinar.
+     La FECHA sigue llegando vacía a propósito: es el docente quien decide a qué semana corresponde
+     (por eso no se usa applySemanaSelection, que escribiría las fechas de la semana del PCA). */
+  var cursosPropios = cursosPropiosPara(d.id, s.nivel, s.especialidad||'', s.asignatura);
+  var cursoPropio = cursosPropios.length===1 ? cursosPropios[0] : '';
+  var pcaPropio = cursoPropio ? findMiPca(d.id, s.nivel, s.especialidad||'', cursoPropio, s.asignatura) : null;
   state.editingSemanal = {
     id: uid('sem'), docenteId: d.id, numero: siguienteNumeroSemanal(d.id, s.asignatura),
-    nivel: s.nivel, especialidad: s.especialidad||'', curso:'', asignatura: s.asignatura,
-    pcaId:'', semanaRowId:'', fechaInicio:'', fechaFin:'', fechaHoraLimite: fechaLimiteParaSemana(''),
+    nivel: s.nivel, especialidad: s.especialidad||'', curso: cursoPropio, asignatura: s.asignatura,
+    pcaId: pcaPropio ? pcaPropio.id : '', semanaRowId:'', fechaInicio:'', fechaFin:'', fechaHoraLimite: fechaLimiteParaSemana(''),
     unidadDidactica:'', bloqueCurricular: s.bloqueCurricular||'',
     dias: (s.dias||[]).map(function(dia){
       return {
@@ -10596,7 +10827,11 @@ function importarSemanal(semId){
   };
   state.semanalImportando = false; state.semanalImportFiltro = null;
   state.semanalReturnTo = 'semanallist';
-  toast('Se importó el plan semanal de ' + (docenteFuente?nombreFormal(docenteFuente):'otro docente') + '. Elige la fecha y el curso, y presiona "Guardar plan" para crearlo.', 'success');
+  toast(cursoPropio
+    ? 'Se importó el plan semanal de ' + (docenteFuente?nombreFormal(docenteFuente):'otro docente') + ' y quedó a tu nombre, para ' + cursoPropio + ' (tu curso, según tu Carga Horaria)'
+      + (pcaPropio ? ', enganchado a tu propio PCA' : '') + '. Elige la Fecha de la semana y presiona "Guardar plan".'
+    : 'Se importó el plan semanal de ' + (docenteFuente?nombreFormal(docenteFuente):'otro docente') + ' y quedó a tu nombre. Elige TU Curso y la Fecha de la semana, y presiona "Guardar plan".',
+    'success');
   go('semanalform');
 }
 function bindSemanalListSharedEvents(){
@@ -12048,23 +12283,89 @@ function recomputeSemanalPca(s){
    Pasa sobre todo con los PCA importados de otro docente: llegan con el curso del docente de
    origen (p.ej. 3.º EGB A), el docente escribe sus planes con el suyo (3.º EGB B), y cuando por
    fin corrige el curso en el PCA, los planes ya escritos siguen sueltos.
-   Medido sobre los 2013 planes del 28-11-2026: 107 están sin enlace, y 14 de ellos ya calzan hoy
-   con un PCA existente — esos se arreglan solos al abrirlos. Los otros 93 necesitan que el docente
-   corrija el Curso o la Asignatura, aquí o en el PCA, y entonces esta misma reparación los
-   recupera sin que tenga que tocar plan por plan.
+   Medido sobre los 2081 planes del 01-12-2026: 109 están sin enlace y 24 apuntan a un PCA borrado;
+   de esos 133, hay 27 que ya calzan hoy con un PCA existente y se arreglan solos al abrirlos. Los
+   otros 106 necesitan que el docente corrija el Curso o la Asignatura, aquí o en el PCA (o que
+   vuelva a crear el PCA que eliminó), y entonces esta misma reparación los recupera sin que tenga
+   que tocar plan por plan. Para que sepa cuál de las dos corregir, ver pistaPcaCercano.
    No toca NINGUNA fecha que el docente haya escrito (ni la Fecha Fin ni la de los días): solo
    rellena pcaId, la semana y la Unidad Didáctica, que estaban vacíos. Y no guarda nada por su
    cuenta: el enlace queda firme la próxima vez que el docente guarde el plan. */
 function reenlazarPcaSiQuedoSuelto(s){
-  if(!s || s.pcaId) return;
+  if(!s) return;
+  /* Un plan queda suelto de DOS maneras, y hasta ahora solo se reparaba la primera:
+     1) nunca tuvo pcaId (se guardó antes de que existiera el PCA que le calza);
+     2) tiene pcaId, pero apunta a un PCA BORRADO. Esta segunda es más engañosa, porque el plan se
+        ve "enganchado" y la reparación lo daba por bueno y se iba: el docente abría el plan y no
+        entendía por qué no salía ni un casillero. Eliminar un PCA no arrastra sus planes, así que
+        esto pasa cada vez que alguien borra y rehace un PCA. Al 01-12-2026 había 24 planes así
+        (Sofía Cujilema 10, Mateo Díaz 8, Yara Fray 6) y 3 Talleres Prácticos. */
+  if(s.pcaId && load(LS.PCA).some(function(p){ return p.id===s.pcaId; })) return;
   var pca = findMiPca(s.docenteId, s.nivel, s.especialidad, s.curso, s.asignatura);
-  if(!pca) return;
+  /* Si el PCA al que apuntaba ya no existe y tampoco hay otro que le calce, se suelta el enlace
+     muerto: dejarlo puesto hacía que el formulario dijera "el PCA vinculado todavía no tiene
+     semanas", que es falso y manda al docente a buscar un PCA que ya nadie puede abrir. Soltándolo
+     se le dice lo que de verdad pasa (no hay PCA para ese nivel, curso y asignatura). */
+  if(!pca){ if(s.pcaId){ s.pcaId=''; s.semanaRowId=''; } return; }
   var semanas = semanasDePca(pca.id);
   var fila = (s.fechaInicio ? semanas.find(function(r){ return fechaCaeEnSemanaPca(s.fechaInicio, r); }) : null) || semanas[0];
   if(!fila) return;
   s.pcaId = pca.id;
   s.semanaRowId = fila.id;
   if(!String(s.unidadDidactica||'').trim()) s.unidadDidactica = unidadDidacticaConNombre(pca.id, fila.unidad);
+}
+/* ---------- Por qué este plan no encuentra su PCA ----------
+   "No se encontró un PCA para este nivel, curso y asignatura. Créalo primero" es cierto pero
+   inútil cuando el PCA SÍ existe y lo único que no calza es una de las cinco columnas: al
+   01-12-2026 hay 106 planes sueltos y la enorme mayoría es eso — el plan se escribió sin Curso, o
+   el PCA quedó con el curso del docente del que se importó. El docente leía "créalo primero",
+   creaba otro PCA, y el problema se duplicaba. Aquí se le dice qué columna no cuadra y dónde
+   corregirla; en cuanto la corrija, reenlazarPcaSiQuedoSuelto repone el enlace sin que tenga que
+   tocar plan por plan. */
+function pistaPcaCercano(s, ownerId){
+  var mis = misPcaRows(ownerId);
+  if(!mis.length) return '';
+  var asig = s.asignatura==='Otra…' ? (s.asignaturaManual||'') : (s.asignatura||'');
+  if(!String(s.curso||'').trim()){
+    return 'Este plan no tiene Curso elegido, y sin curso no se puede saber a qué PCA pertenece. Elige el Curso aquí arriba y los Niveles de Logro y Contenidos Esenciales aparecerán solos.';
+  }
+  if(!asig){
+    return 'Este plan no tiene Asignatura elegida. Elígela aquí arriba y el PCA se engancha solo.';
+  }
+  /* Mismo curso y misma asignatura, pero distinta Especialidad (o Nivel). Es el más desconcertante
+     de todos, porque en pantalla las dos fichas se leen EXACTAMENTE iguales: la Especialidad no
+     sale en la lista de planes. Pasa cuando el plan se guardó con la Especialidad en blanco y el
+     PCA la lleva puesta —dos planes de Inglés de Bachillerato están así—, y sin decirlo el docente
+     no tiene manera de adivinarlo. */
+  var soloEsp = mis.filter(function(p){
+    return asignaturaDePca(p)===asig && cursoDePca(p)===s.curso
+      && ((p.especialidad||'')!==(s.especialidad||'') || (p.nivel||'')!==(s.nivel||''));
+  });
+  if(soloEsp.length){
+    var pp = soloEsp[0];
+    if((pp.nivel||'')!==(s.nivel||'')){
+      return 'Tu PCA de ' + asig + ' para ' + s.curso + ' está en el nivel "' + (pp.nivel||'(en blanco)')
+        + '" y este plan de clase dice "' + (s.nivel||'(en blanco)') + '". Deja el mismo Nivel Educativo en los dos y el enlace se repone solo.';
+    }
+    return 'Tu PCA de ' + asig + ' para ' + s.curso + ' tiene la Especialidad "' + (pp.especialidad||'(en blanco)')
+      + '" y este plan de clase la tiene como "' + (s.especialidad||'(en blanco)') + '". Se ven iguales en la lista, pero para el sistema no lo son: '
+      + 'elige arriba la misma Especialidad que tiene el PCA y vuelven a enlazarse.';
+  }
+  /* Misma asignatura, otro curso: es el caso típico del PCA importado. */
+  var mismaAsig = mis.filter(function(p){ return asignaturaDePca(p)===asig && cursoDePca(p)!==s.curso; });
+  if(mismaAsig.length){
+    var cursos = mismaAsig.map(function(p){ return cursoDePca(p) || '(sin curso)'; });
+    return 'Tienes un Plan Curricular de ' + asig + ', pero está registrado para ' + cursos.join(' y ')
+      + ', y este plan de clase dice ' + s.curso + '. Corrige el Curso en uno de los dos —aquí arriba, o en el PCA— y el enlace se repone solo, con sus Niveles de Logro y Contenidos Esenciales.';
+  }
+  /* Mismo curso, otra asignatura: casi siempre el nombre del grupo de Inglés escrito distinto. */
+  var mismoCurso = mis.filter(function(p){ return cursoDePca(p)===s.curso && asignaturaDePca(p); });
+  if(mismoCurso.length){
+    var asigs = mismoCurso.map(function(p){ return asignaturaDePca(p); });
+    return 'Para ' + s.curso + ' tienes Plan Curricular de ' + asigs.join(', ') + ', pero este plan de clase dice "' + asig
+      + '". Tienen que llamarse exactamente igual: elige arriba la asignatura tal como está en tu PCA, o corrígela en el PCA.';
+  }
+  return '';
 }
 /* Repara, al ABRIR, la SEMANA del PCA de un plan que SÍ está enlazado pero quedó apuntando a una
    semana que no contiene su fecha. Es el mismo problema que el de arriba un escalón más abajo: la
@@ -12323,13 +12624,18 @@ function renderSemanalForm(d){
   var motivoSinSemana = s.pcaId
     ? (!semanasDelPca.length
         ? te('El Plan Curricular Anual (PCA) vinculado todavía no tiene semanas registradas en Contenidos.', isIngles)
-        : (!semanaActual ? te('La fecha ingresada no coincide con el rango Fecha Inicio/Fin de ninguna semana del PCA. Revisa esas fechas en el PCA, o corrige la fecha aquí.', isIngles) : null))
+        /* Sin fecha todavía no hay nada que reprocharle: pasa con un plan recién importado, que
+           llega enganchado a su PCA pero con la Fecha en blanco a propósito. Decirle que "la fecha
+           no coincide" cuando no ha escrito ninguna lo manda a revisar el PCA sin motivo. */
+        : (!s.fechaInicio ? te('Elige la Fecha de la semana y aparecerán los Niveles de Logro y los Contenidos Esenciales que le tocan.', isIngles)
+          : (!semanaActual ? te('La fecha ingresada no coincide con el rango Fecha Inicio/Fin de ninguna semana del PCA. Revisa esas fechas en el PCA, o corrige la fecha aquí.', isIngles) : null)))
     /* Sin Carga Horaria registrada, decirle "créalo primero" es desorientador cuando el docente SÍ
        tiene PCA (típicamente importados de otro docente) y lo único que pasa es que todavía no ha
        elegido el curso o la asignatura exactos. Se le dice lo que de verdad le falta. */
     : (misPcaRows(ownerId).length && !misCargaRows(ownerId).length
         ? te('Todavía no registraste tu Carga Horaria, así que las listas de Curso y Asignatura salen de tus PCA. Elige el nivel, el curso y la asignatura que correspondan y aparecerán los Niveles de Logro y los Contenidos Esenciales. Mejor aún: registra tu Carga Horaria en "Mi Carga Horaria" y se completarán solas.', isIngles)
-        : te('No se encontró un Plan Curricular Anual (PCA) para este nivel, curso y asignatura. Créalo primero en "Planes Curriculares (PCA)".', isIngles));
+        : (pistaPcaCercano(s, ownerId)
+            || te('No se encontró un Plan Curricular Anual (PCA) para este nivel, curso y asignatura. Créalo primero en "Planes Curriculares (PCA)".', isIngles)));
 
   // La semana vinculada (semanaRowId) se conserva a propósito aunque la fecha actual ya no
   // encaje exactamente en su rango (para no perder el enlace por un simple desajuste — ver
@@ -12629,9 +12935,7 @@ function numeroReplanificado(docenteId, asignatura, base){
    los días de un plan replanificado a su semana nueva. */
 function diferenciaDias(desde, hasta){
   if(!desde || !hasta) return 0;
-  var a = desde.split('-'), b = hasta.split('-');
-  var da = new Date(parseInt(a[0],10), parseInt(a[1],10)-1, parseInt(a[2],10));
-  var db = new Date(parseInt(b[0],10), parseInt(b[1],10)-1, parseInt(b[2],10));
+  var da = fechaDesdeISO(desde), db = fechaDesdeISO(hasta);
   if(isNaN(da.getTime()) || isNaN(db.getTime())) return 0;
   return Math.round((db - da) / 86400000);
 }
