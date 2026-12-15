@@ -3,7 +3,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="20261207144529">
+<meta name="app-build" content="20261214215430">
 <style>
   :root{
     --blue-900:#0A2A5E;
@@ -1920,6 +1920,8 @@ var state = {
   evalView: 'lista', evalConfig: null, editingEval: null, evalVerRespuestas: false, evalHojaRespuestas: false,
   /* Meses y semanas ocultos en la lista de Planes Semanales. */
   semanalColapsados: {},
+  /* Docentes desplegados en la carga horaria de Administración (cerrados por omisión). */
+  cargaColapsados: {}, cargaClavesVisibles: [],
   adminPcaFilter: {docenteId:'', fechaInicio:'', fechaFin:'', asignatura:'', curso:''},
   adminSemanalFilter: {docenteId:'', fechaInicio:'', fechaFin:'', asignatura:'', curso:''},
   adminTallerFilter: {docenteId:'', fechaInicio:'', fechaFin:'', asignatura:'', curso:''},
@@ -3869,7 +3871,7 @@ var CRONO_SEMILLA = [
     ] },
   { trimestre:'SEGUNDO TRIMESTRE', nombre:'ENERO',
     semanas:[
-      ['4','4*p,5*p,6*p,7*p,8*p,9,10',''],
+      ['4','4*p,5*p,6*p,7*p,8*p,9,10','4 al 8: Semana de recuperación'],
       ['5','11*e,12,13,14,15,16,17','11: Entrega de cuestionarios de la prueba sumativa'],
       ['6','18*p,19*p,20*p,21*p,22*p,23,24','Del 18 al 26: Semana de pruebas sumativas del parcial 1'],
       ['7','25*p,26*p,27,28,29,30,31','']
@@ -3877,7 +3879,7 @@ var CRONO_SEMILLA = [
   { trimestre:'SEGUNDO TRIMESTRE', nombre:'FEBRERO',
     semanas:[
       ['8','1,2,3,4,5,6,7',''],
-      ['9','8*f,9*f,10,11,12,13,14','8 y 9: Feriado de carnaval\n9: Feriado de provincialización'],
+      ['9','8*f,9*f,10,11,12*f,13,14','8 y 9: Feriado de carnaval\n12: Feriado de provincialización'],
       ['10','15*e,16,17,18,19,20,21','15: Entrega de cuestionarios'],
       ['11','22,23,24,25,26,27,28','22 al 02: Semana de pruebas sumativas del parcial 1']
     ] },
@@ -10529,19 +10531,33 @@ function renderSemanalListInner(d, scopeAll, banda){
      las cierre. */
   var prefijoClave = (scopeAll ? ('todos-' + (banda||'')) : 'mios') + '|';
   var clavesVisibles = [];
-  function bloquePlegable(clave, nivel, titulo, cuenta, cuerpo, planesDelBloque){
-    clavesVisibles.push(clave);
+  /* `hazCuerpo` es una función, no una cadena ya armada: un bloque cerrado ni siquiera construye el
+     HTML de sus filas. Con casi mil planes por banda, armarlo todo cuesta más de medio segundo CADA
+     vez que la pantalla se redibuja —y se redibuja con cada cambio que llega de Firestore—, que es
+     lo que trababa Administración. Las claves se registran afuera, porque "Ocultar todo" tiene que
+     alcanzar también a las semanas de un mes cerrado, que ya no se dibujan. */
+  function bloquePlegable(clave, nivel, titulo, cuenta, hazCuerpo, planesDelBloque, cerradoPorDefecto){
     /* Un grupo que contiene el plan recién replanificado se abre aunque estuviera contraído. */
-    var cerrado = semanalBloqueColapsado(clave) && !bloqueContieneResaltado(planesDelBloque);
+    var cerrado = semanalBloqueColapsado(clave, cerradoPorDefecto) && !bloqueContieneResaltado(planesDelBloque);
     return '<div style="margin-top:' + (nivel==='mes' ? 14 : 10) + 'px;">'
       + '<button type="button" class="sem-plegable sem-plegable-' + nivel + '" data-sem-toggle="' + escapeHtml(clave) + '" aria-expanded="' + (!cerrado) + '" title="' + (cerrado ? 'Mostrar' : 'Ocultar') + ' estos planes">'
       + '<span class="sem-plegable-flecha" style="transform:rotate(' + (cerrado ? 0 : 90) + 'deg);">▸</span>'
       + '<span>' + escapeHtml(titulo) + '</span>'
       + '<span class="hint sem-plegable-cuenta">(' + cuenta + (cuenta===1 ? ' plan' : ' planes') + ')</span>'
       + '</button>'
-      + (cerrado ? '' : cuerpo)
+      + (cerrado ? '' : hazCuerpo())
       + '</div>';
   }
+
+  /* Por omisión se abre solo el mes en curso y, dentro de él, la semana en curso: es lo que el
+     administrador mira el 99% de las veces, y evita dibujar el año entero. Si el mes en curso no
+     tiene planes (vacaciones, arranque del año), se abre el último que sí tenga, para que la lista
+     nunca aparezca vacía. Lo que el usuario abra o cierre a mano manda sobre esto. */
+  var semanaEnCurso = lunesDeSemanaIso(todayISO());
+  var mesesConPlanes = [1,2,3].reduce(function(acc, t){ return acc.concat(Object.keys(trimestres[t])); }, []).sort();
+  var mesAbierto = mesesConPlanes.indexOf(mesActualISO()) !== -1
+    ? mesActualISO()
+    : (mesesConPlanes[mesesConPlanes.length - 1] || '');
 
   var gruposHtml = [1,2,3].map(function(t){
     var meses = trimestres[t];
@@ -10560,15 +10576,28 @@ function renderSemanalListInner(d, scopeAll, banda){
         semanas[lunes].planes.push(s);
       });
       semanaOrder.sort();
-      var cuerpoMes = semanaOrder.map(function(sk){
-        var g = semanas[sk];
-        var cuerpoSemana = (scopeAll && banda)
-          ? semanalDocenteGruposHtml(g.planes, docentesById, banda, theadHtml, rowHtml)
-          : '<div class="table-wrap"><table>' + theadHtml + '<tbody>' + g.planes.slice().sort(function(a,b){ return (a.asignatura||'').localeCompare(b.asignatura||''); }).map(rowHtml).join('') + '</tbody></table></div>';
-        var label = g.lunes ? ('Semana del ' + fmtDate(g.lunes) + ' al ' + fmtDate(addDays(g.lunes, 4))) : 'Sin fecha de inicio';
-        return bloquePlegable(claveMes + '|' + sk, 'semana', label, g.planes.length, cuerpoSemana, g.planes);
-      }).join('');
-      return bloquePlegable(claveMes, 'mes', grupo.label, grupo.planes.length, cuerpoMes, grupo.planes);
+      clavesVisibles.push(claveMes);
+      semanaOrder.forEach(function(sk){ clavesVisibles.push(claveMes + '|' + sk); });
+      /* La semana que se abre sola se elige DENTRO del mes que se abre: si la semana en curso no
+         está ahí (porque se abrió el último mes con planes, o porque esta semana nadie ha
+         presentado todavía), se abre la última de ese mes. Si se comparara contra la semana en
+         curso a secas, el mes quedaría abierto con todas sus semanas cerradas y la lista se vería
+         vacía. */
+      var semanaAbierta = (mk !== mesAbierto) ? ''
+        : (semanaOrder.indexOf(semanaEnCurso) !== -1 ? semanaEnCurso : semanaOrder[semanaOrder.length - 1]);
+      var hazCuerpoMes = function(){
+        return semanaOrder.map(function(sk){
+          var g = semanas[sk];
+          var hazCuerpoSemana = function(){
+            return (scopeAll && banda)
+              ? semanalDocenteGruposHtml(g.planes, docentesById, banda, theadHtml, rowHtml)
+              : '<div class="table-wrap"><table>' + theadHtml + '<tbody>' + g.planes.slice().sort(function(a,b){ return (a.asignatura||'').localeCompare(b.asignatura||''); }).map(rowHtml).join('') + '</tbody></table></div>';
+          };
+          var label = g.lunes ? ('Semana del ' + fmtDate(g.lunes) + ' al ' + fmtDate(addDays(g.lunes, 4))) : 'Sin fecha de inicio';
+          return bloquePlegable(claveMes + '|' + sk, 'semana', label, g.planes.length, hazCuerpoSemana, g.planes, sk !== semanaAbierta);
+        }).join('');
+      };
+      return bloquePlegable(claveMes, 'mes', grupo.label, grupo.planes.length, hazCuerpoMes, grupo.planes, mk !== mesAbierto);
     }).join('');
     return '<div class="card"'+cardEstiloAdmin+'><h2>' + TRIMESTRE_LABELS[t] + '</h2>' + mesesHtml + '</div>';
   }).join('');
@@ -10579,7 +10608,7 @@ function renderSemanalListInner(d, scopeAll, banda){
 
   state.semanalClavesVisibles = clavesVisibles;
   var plegarTodoHtml = clavesVisibles.length
-    ? '<div class="pca-toolbar no-print" style="margin-bottom:10px;"><span class="hint">Pulsa el nombre de un mes o de una semana para ocultar o mostrar sus planes.</span><div class="spacer"></div>'
+    ? '<div class="pca-toolbar no-print" style="margin-bottom:10px;"><span class="hint">Se abre la semana en curso. Pulsa el nombre de un mes o de una semana para mostrar u ocultar sus planes.</span><div class="spacer"></div>'
       + '<button class="btn btn-ghost btn-sm" id="btnSemMostrarTodo">▾ Mostrar todo</button>'
       + '<button class="btn btn-ghost btn-sm" id="btnSemOcultarTodo">▸ Ocultar todo</button></div>'
     : '';
@@ -10635,7 +10664,15 @@ function bindGruposPlegables(){
     };
   });
 }
-function semanalBloqueColapsado(clave){ return !!(state.semanalColapsados && state.semanalColapsados[clave]); }
+/* Tres estados, no dos: lo que el usuario decidió para ese bloque y, si nunca lo tocó, el valor por
+   omisión que le pasa quien dibuja la lista. Por eso se consulta con hasOwnProperty y no por el
+   valor: un `false` guardado significa «el usuario lo abrió a mano», que no es lo mismo que «nunca
+   lo tocó» y por tanto vale más que el valor por omisión. */
+function semanalBloqueColapsado(clave, cerradoPorDefecto){
+  var elegidos = state.semanalColapsados;
+  if(elegidos && Object.prototype.hasOwnProperty.call(elegidos, clave)) return !!elegidos[clave];
+  return !!cerradoPorDefecto;
+}
 /* Plan recién creado por "Replanificar" (o por cualquier acción que quiera señalarlo): su grupo de
    mes y de semana se abre aunque el docente los tuviera contraídos, la fila se dibuja resaltada y
    la lista se desplaza hasta ella. La marca se borra sola unos segundos después. */
@@ -10655,14 +10692,15 @@ function bindSemanalPlegablesEvents(){
   document.querySelectorAll('[data-sem-toggle]').forEach(function(btn){
     btn.onclick = function(){
       var clave = btn.getAttribute('data-sem-toggle');
-      if(state.semanalColapsados[clave]) delete state.semanalColapsados[clave];
-      else state.semanalColapsados[clave] = true;
+      /* aria-expanded dice cómo está el bloque AHORA, contando ya el valor por omisión; al pulsar,
+         se guarda lo contrario como decisión explícita del usuario. */
+      state.semanalColapsados[clave] = btn.getAttribute('aria-expanded') === 'true';
       render();
     };
   });
   var mostrar = document.getElementById('btnSemMostrarTodo');
   if(mostrar) mostrar.onclick = function(){
-    (state.semanalClavesVisibles||[]).forEach(function(k){ delete state.semanalColapsados[k]; });
+    (state.semanalClavesVisibles||[]).forEach(function(k){ state.semanalColapsados[k] = false; });
     render();
   };
   var ocultar = document.getElementById('btnSemOcultarTodo');
@@ -15335,21 +15373,43 @@ function renderAdminCarga(){
   var rows = ensureAdminCargaRows();
   var docentesById = {}; allDocentes().forEach(function(x){ docentesById[x.id] = x; });
   var groups = groupCargaByDocente(rows, docentesById);
-  var bodyHtml = groups.map(function(g){ return adminCargaGroupHtml(g); }).join('');
+  var bodyHtml = adminCargaCuerpoHtml(groups);
   return ''
   + '<div class="card"'+pastelBorde('carga')+'>'
   + '  <h2>Carga horaria de todos los docentes</h2>'
   + '  <div class="card-sub">Agrupada por docente. Puedes editar o eliminar cualquier fila. Los cambios se guardan al presionar "Guardar cambios".</div>'
   + (rows.length === 0
       ? '<div class="empty-state"><div class="ic">🗂️</div>Todavía no hay filas de carga horaria registradas.</div>'
-      : '<div class="table-wrap"><table><thead><tr><th style="width:28px;">#</th><th>Nivel educativo</th><th>Especialidad</th><th>Curso / grado</th><th>Asignatura</th><th style="width:36px;"></th></tr></thead><tbody id="adminCargaBody">' + bodyHtml + '</tbody></table></div>'
+      : '<div class="pca-toolbar no-print" style="margin:10px 0;"><span class="hint">Pulsa el nombre de un docente para ver o esconder sus filas.</span><div class="spacer"></div><button class="btn btn-ghost btn-sm" id="btnCargaMostrarTodo">▾ Mostrar todo</button><button class="btn btn-ghost btn-sm" id="btnCargaOcultarTodo">▸ Ocultar todo</button></div>'
+      + '<div class="table-wrap"><table><thead><tr><th style="width:28px;">#</th><th>Nivel educativo</th><th>Especialidad</th><th>Curso / grado</th><th>Asignatura</th><th style="width:36px;"></th></tr></thead><tbody id="adminCargaBody">' + bodyHtml + '</tbody></table></div>'
       + '<div style="display:flex; gap:10px; margin-top:14px;"><div class="spacer"></div><button class="btn btn-primary" id="btnSaveAdminCarga">Guardar cambios</button></div>')
   + '</div>';
 }
+/* Cerrado por omisión. Cada fila de carga lleva cuatro desplegables llenos de opciones (niveles,
+   especialidades, cursos, asignaturas), así que las 283 filas del colegio sumaban más de trece mil
+   nodos en pantalla y la pestaña tardaba en abrir. Desplegado el docente que se va a tocar, cuesta
+   solo lo suyo. Las filas escondidas siguen en memoria: "Guardar cambios" trabaja sobre
+   adminCargaEditRows, no sobre lo dibujado, así que no se pierde ninguna edición. */
+function cargaGrupoColapsado(clave){
+  var elegidos = state.cargaColapsados;
+  if(elegidos && Object.prototype.hasOwnProperty.call(elegidos, clave)) return !!elegidos[clave];
+  return true;
+}
+function adminCargaCuerpoHtml(groups){
+  state.cargaClavesVisibles = groups.map(function(g){ return g.docenteId || '__sin__'; });
+  return groups.map(function(g){ return adminCargaGroupHtml(g); }).join('');
+}
 function adminCargaGroupHtml(g){
+  var clave = g.docenteId || '__sin__';
+  var cerrado = cargaGrupoColapsado(clave);
   var nombre = g.docente ? (escapeHtml(g.docente.nombres) + ' ' + escapeHtml(g.docente.apellidos)) : '(docente eliminado)';
-  var rowsHtml = g.rows.map(function(r, i){ return adminCargaRowHtml(r, i); }).join('');
-  return '<tr class="group-head-row"><td colspan="6">' + nombre + ' <span class="hint">(' + g.rows.length + (g.rows.length===1?' fila':' filas') + ')</span></td></tr>' + rowsHtml;
+  var rowsHtml = cerrado ? '' : g.rows.map(function(r, i){ return adminCargaRowHtml(r, i); }).join('');
+  return '<tr class="group-head-row"><td colspan="6">'
+    + '<button type="button" class="sem-plegable sem-plegable-docente" data-carga-toggle="' + escapeHtml(clave) + '" aria-expanded="' + (!cerrado) + '" title="' + (cerrado ? 'Mostrar' : 'Ocultar') + ' sus filas" style="margin-bottom:0;">'
+    + '<span class="sem-plegable-flecha" style="transform:rotate(' + (cerrado ? 0 : 90) + 'deg);">▸</span>'
+    + '<span>' + nombre + '</span>'
+    + '<span class="hint sem-plegable-cuenta">(' + g.rows.length + (g.rows.length===1?' fila':' filas') + ')</span>'
+    + '</button></td></tr>' + rowsHtml;
 }
 function adminCargaRowHtml(r, i){
   var espOpts = especialidadesFor(r.nivel);
@@ -15386,6 +15446,24 @@ function bindAdminCargaEvents(){
       });
     });
   });
+  state.cargaColapsados = state.cargaColapsados || {};
+  document.querySelectorAll('[data-carga-toggle]').forEach(function(btn){
+    btn.onclick = function(){
+      /* aria-expanded dice cómo está el docente AHORA; al pulsar se guarda lo contrario. */
+      state.cargaColapsados[btn.getAttribute('data-carga-toggle')] = btn.getAttribute('aria-expanded') === 'true';
+      renderAdminCargaBodyOnly(docentesById);
+    };
+  });
+  var cargaMostrar = document.getElementById('btnCargaMostrarTodo');
+  if(cargaMostrar) cargaMostrar.onclick = function(){
+    (state.cargaClavesVisibles||[]).forEach(function(k){ state.cargaColapsados[k] = false; });
+    renderAdminCargaBodyOnly(docentesById);
+  };
+  var cargaOcultar = document.getElementById('btnCargaOcultarTodo');
+  if(cargaOcultar) cargaOcultar.onclick = function(){
+    (state.cargaClavesVisibles||[]).forEach(function(k){ state.cargaColapsados[k] = true; });
+    renderAdminCargaBodyOnly(docentesById);
+  };
   document.querySelectorAll('[data-admin-remove-carga]').forEach(function(btn){
     btn.onclick = function(){
       var id = btn.getAttribute('data-admin-remove-carga');
@@ -15412,7 +15490,7 @@ function bindAdminCargaEvents(){
 }
 function renderAdminCargaBodyOnly(docentesById){
   var groups = groupCargaByDocente(adminCargaEditRows, docentesById);
-  document.getElementById('adminCargaBody').innerHTML = groups.map(function(g){ return adminCargaGroupHtml(g); }).join('');
+  document.getElementById('adminCargaBody').innerHTML = adminCargaCuerpoHtml(groups);
   bindAdminCargaEvents();
 }
 
